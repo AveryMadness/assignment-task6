@@ -1,0 +1,81 @@
+name: Release build
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.release.tag_name }}
+  IMGBB_API_KEY: ${{ secrets.IMGBB_API_KEY }}
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+          cache: yarn
+      - run: yarn install --frozen-lockfile
+      - run: yarn test --ci
+
+  android:
+    name: Android build
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+          cache: yarn
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 11
+      - run: yarn install --frozen-lockfile
+      - run: npx expo prebuild --platform android --no-install
+      - name: Build APK and AAB
+        working-directory: android
+        run: ./gradlew assembleRelease bundleRelease --no-daemon
+      - name: Attach to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk "volunteam-$TAG.apk"
+          cp android/app/build/outputs/bundle/release/app-release.aab "volunteam-$TAG.aab"
+          gh release upload "$TAG" "volunteam-$TAG.apk" "volunteam-$TAG.aab" --clobber
+
+  ios:
+    name: iOS build
+    needs: test
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+          cache: yarn
+      - run: sudo xcode-select -s /Applications/Xcode_15.4.app
+      - run: yarn install --frozen-lockfile
+      - run: npx expo prebuild --platform ios
+      # unsigned simulator build, signing for the App Store is done by the deployment team
+      - name: Build app
+        run: |
+          xcodebuild -workspace ios/volunteam.xcworkspace -scheme volunteam \
+            -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath ios/build \
+            CODE_SIGNING_ALLOWED=NO \
+            GCC_PREPROCESSOR_DEFINITIONS='$(inherited) _LIBCPP_ENABLE_CXX17_REMOVED_UNARY_BINARY_FUNCTION'
+      - name: Attach to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ditto -c -k --keepParent ios/build/Build/Products/Release-iphonesimulator/volunteam.app "volunteam-$TAG-ios-simulator.zip"
+          gh release upload "$TAG" "volunteam-$TAG-ios-simulator.zip" --clobber
