@@ -39,6 +39,9 @@ jobs:
           distribution: temurin
           java-version: 11
       - run: yarn install --frozen-lockfile
+      # boostorg.jfrog.io no longer serves Boost
+      - name: Use Boost mirror
+        run: grep -rl boostorg.jfrog.io/artifactory/main node_modules --include=*.gradle --include=*.podspec | xargs perl -pi -e 's#boostorg\.jfrog\.io/artifactory/main#archives.boost.io#g'
       - run: npx expo prebuild --platform android --no-install
       - name: Build APK and AAB
         working-directory: android
@@ -69,7 +72,13 @@ jobs:
           sudo xcode-select -s "$XCODE"
           xcodebuild -version
       - run: yarn install --frozen-lockfile
-      - run: npx expo prebuild --platform ios
+      # boostorg.jfrog.io no longer serves Boost
+      - name: Use Boost mirror
+        run: grep -rl boostorg.jfrog.io/artifactory/main node_modules --include=*.gradle --include=*.podspec | xargs perl -pi -e 's#boostorg\.jfrog\.io/artifactory/main#archives.boost.io#g'
+      - run: npx expo prebuild --platform ios --no-install
+      - name: Install pods
+        working-directory: ios
+        run: pod install
       # unsigned simulator build, signing for the App Store is done by the deployment team
       - name: Build app
         run: |
